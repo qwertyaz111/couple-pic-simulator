@@ -75,12 +75,13 @@
         .minimized #ui-content, .minimized .app-title { display: none; }
 
         /* 通常視点用の折り畳み（コンテンツのみ消す） */
-        .collapsed #ui-content { display: none; }
+        .collapsed #ui-content, .collapsed .app-title { display: none; }
+        .collapsed .panel-header { margin: 0; padding: 0; border-bottom: none; position: static; }
 
         /* 折りたたんだ（閉じた）時の専用スタイル */
         #ui-panel.collapsed {
             max-height: none !important;
-            padding: 10px 15px !important;
+            padding: 8px 10px !important;
             overflow: hidden !important;
             width: auto;
             max-width: calc(100vw - 20px);
@@ -189,7 +190,7 @@
             font-size: 12px; 
             font-weight: bold; 
             z-index: 90; 
-            pointer-events: none; 
+            cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; 
         }
     </style>
 </head>
@@ -251,7 +252,7 @@
                 <button id="pos-right" class="btn-anim" onclick="setSide('right')">右側</button>
             </div>
 
-            <button class="switch-btn" onclick="switchView()">🔄 視点を切り替える</button>
+            <button class="switch-btn" onclick="switchView()">🔄 視点を切り替える（現在：全体三人称）</button>
         </div>
         
         <div id="info-container">
@@ -265,7 +266,7 @@
 
             <div class="other-tools-link">
                 <p style="font-size: 10px; color: #888; margin-bottom: 8px;">こちらもチェック❣🤩</p>
-                <a href="https://qwertyaz111.github.io/my-site-hub/">ツール・シミュレーター一覧</a>
+                <a href="https://qwertyaz111.github.io/my-site-hub/">体格差シミュレーター一覧</a>
             </div>
             <div class="usage-notes">
                 スクショ投稿や加工、トレース等はご自由にお楽しみください。<br>
@@ -275,7 +276,19 @@
     </div>
 </div>
 
-<div id="view-label">三人称視点</div>
+<div id="view-label" onclick="switchView()">↻ 三人称視点</div>
+<script>
+    // 視点ボタンの現在表示を本体で同期する（lang-button.js の後付け書き換えに頼らない）
+    window.syncViewBtn = function () {
+        var label = document.getElementById('view-label');
+        var btn = document.querySelector('button[onclick*="switchView"]');
+        if (!label || !btn) return;
+        var text = label.textContent.replace(/↻/g, '').trim();
+        if (!text) return;
+        var name = text === '三人称視点' ? '全体三人称' : text.replace(/\s*の視点$/, ' 一人称');
+        btn.textContent = '🔄 視点を切り替える（現在：' + name + '）';
+    };
+</script>
 <div id="canvas-container"></div>
 
 <script type="module">
@@ -363,7 +376,7 @@
                 // それ以外の視点：コンテンツのみ消す折り畳み
                 const isCollapsed = panel.classList.toggle('collapsed');
                 panel.classList.remove('minimized');
-                text.innerText = isCollapsed ? '開く' : '閉じる';
+                text.innerText = isCollapsed ? '設定を表示' : '閉じる';
             }
         };
 
@@ -511,7 +524,7 @@
             'B': `${myName} の視点`,
             'cam': 'スマホカメラ視点'
         };
-        document.getElementById('view-label').innerText = labels[currentView];
+        document.getElementById('view-label').innerText = '↻ ' + (labels[currentView]); syncViewBtn();
         
         // 視点切り替え時にトグルの文字をリセット
         const text = document.getElementById('toggle-text');
