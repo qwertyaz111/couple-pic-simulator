@@ -558,11 +558,14 @@
         };
         document.getElementById('view-label').innerText = '↻ ' + (labels[currentView]); syncViewBtn();
         
-        // 視点切り替え時にトグルの文字をリセット
+        // 設定パネルの開閉状態は視点切り替えでは変えない（右下ラベルで切り替えても開かない）。
+        // 閉じている時だけ、視点に合わせて折り畳み方（通常／スマホカメラ）と文字を揃える
         const text = document.getElementById('toggle-text');
         const panel = document.getElementById('ui-panel');
-        panel.classList.remove('minimized', 'collapsed');
-        text.innerText = (currentView === 'cam') ? '非表示' : '閉じる';
+        const wasClosed = panel.classList.contains('minimized') || panel.classList.contains('collapsed');
+        panel.classList.toggle('minimized', wasClosed && currentView === 'cam');
+        panel.classList.toggle('collapsed', wasClosed && currentView !== 'cam');
+        text.innerText = wasClosed ? '設定を表示' : ((currentView === 'cam') ? '非表示' : '閉じる');
 
         updateVisibilityForMain();
 
