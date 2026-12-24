@@ -442,7 +442,8 @@
 
     function createMannequin(color, heightCm, gender, name, role) {
         const group = new THREE.Group();
-        const h = heightCm * 0.01;
+        // 頭球の上端が入力身長に一致するよう、形・比率そのままで全体を縮小（従来の頭頂は入力身長の1.039倍）
+        const h = heightCm * 0.01 / 1.039;
         const bodyMat = new THREE.MeshPhongMaterial({ color: color, transparent: true, opacity: 0.9 });
         const eyeMat = new THREE.MeshBasicMaterial({ color: 0x222222 });
 
