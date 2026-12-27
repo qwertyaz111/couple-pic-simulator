@@ -330,14 +330,56 @@
     import * as THREE from 'https://unpkg.com/three@0.158.0/build/three.module.js';
 
     let scene, camera, renderer, clock;
-    let personA, personB, walkGroup, smartphone, screenMesh;
+    let personA, personB, walkGroup, smartphone, screenMesh, cameraUiMesh;
     let camViewCamera, renderTarget; 
     let currentView = '3rd';
     let shooterRole = 'B';
     let shooterSide = 'left';
     let phoneOrientation = 'landscape'; // デフォルトは横持ち
     let phoneGeoLandscape, phoneGeoPortrait, screenGeoLandscape, screenGeoPortrait;
+    let cameraUiTexLandscape, cameraUiTexLandscapeFlip, cameraUiTexPortrait, cameraUiGeoLandscape, cameraUiGeoPortrait;
     let rotation = { x: 0, y: 0 }, camDist = 2.5, isDragging = false, previousTouch = null, initialPinchDist = null;
+
+    // スマホ画面のカメラUI（黒帯＋シャッターボタンだけ。アイコン類は再現しない）
+    // 配置は実機のカメラ画面に合わせる：写真（縦3:4／横4:3）は上から約13.5%の位置から始まり、
+    // シャッター中心は上から約81.7%、白い円の直径は画面短辺の約17.4%
+    function makeCameraUiTexture(portrait, flip) {
+        const canvas = document.createElement('canvas');
+        canvas.width = portrait ? 256 : 560;
+        canvas.height = portrait ? 560 : 256;
+        const ctx = canvas.getContext('2d');
+        const long = portrait ? canvas.height : canvas.width;
+        const short = portrait ? canvas.width : canvas.height;
+        const black = long * 0.135;
+        const bar = long - black - short * 4 / 3;
+        ctx.fillStyle = '#000000';
+        if (portrait) {
+            ctx.fillRect(0, 0, canvas.width, black);
+            ctx.fillRect(0, canvas.height - bar, canvas.width, bar);
+        } else if (flip) {
+            // シャッター側の黒帯を左に置く反転版（右側に立つ時）
+            ctx.fillRect(0, 0, bar, canvas.height);
+            ctx.fillRect(canvas.width - black, 0, black, canvas.height);
+        } else {
+            ctx.fillRect(0, 0, black, canvas.height);
+            ctx.fillRect(canvas.width - bar, 0, bar, canvas.height);
+        }
+        const cx = portrait ? canvas.width / 2 : canvas.width * (flip ? 0.183 : 0.817);
+        const cy = portrait ? canvas.height * 0.817 : canvas.height / 2;
+        const r = short * 0.10;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.94, 0, Math.PI * 2);
+        ctx.lineWidth = r * 0.10;
+        ctx.strokeStyle = '#3a3a3c';
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.87, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+    }
 
     function init() {
         scene = new THREE.Scene();
@@ -346,8 +388,8 @@
         camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, 1000);
         camera.rotation.order = 'YXZ';
 
-        camViewCamera = new THREE.PerspectiveCamera(60, 0.142 / 0.065, 0.01, 1000);
-        renderTarget = new THREE.WebGLRenderTarget(512, 256);
+        camViewCamera = new THREE.PerspectiveCamera(62, 4 / 3, 0.01, 1000);
+        renderTarget = new THREE.WebGLRenderTarget(512, 384);
         renderTarget.texture.colorSpace = THREE.SRGBColorSpace;
         
         renderTarget.texture.wrapS = THREE.RepeatWrapping;
@@ -371,8 +413,11 @@
         const phoneMat = new THREE.MeshPhongMaterial({ color: 0x222222 });
         smartphone = new THREE.Mesh(phoneGeoLandscape, phoneMat);
 
-        screenGeoLandscape = new THREE.PlaneGeometry(0.142, 0.065);
-        screenGeoPortrait = new THREE.PlaneGeometry(0.065, 0.142);
+        // 写真プレビューは保存時と同じ比率（縦3:4／横4:3）で、操作バーの無い側に寄せて表示する
+        screenGeoLandscape = new THREE.PlaneGeometry(0.065 * 4 / 3, 0.065);
+        screenGeoPortrait = new THREE.PlaneGeometry(0.065, 0.065 * 4 / 3);
+        cameraUiGeoLandscape = new THREE.PlaneGeometry(0.142, 0.065);
+        cameraUiGeoPortrait = new THREE.PlaneGeometry(0.065, 0.142);
         const screenMat = new THREE.MeshBasicMaterial({ map: renderTarget.texture });
         screenMesh = new THREE.Mesh(screenGeoLandscape, screenMat);
         
@@ -380,6 +425,19 @@
         screenMesh.rotation.y = Math.PI; // 画面はスマホ背面側を向き、上下はそのまま（反転させない）
         
         smartphone.add(screenMesh);
+
+        // 現実のスマホのカメラ画面らしく、プレビューの上に操作バーとシャッターボタンを重ねる
+        // （縦持ちは下側、横持ちは右側。保存される写真には入らない）
+        cameraUiTexLandscape = makeCameraUiTexture(false);
+        cameraUiTexLandscapeFlip = makeCameraUiTexture(false, true);
+        cameraUiTexPortrait = makeCameraUiTexture(true);
+        cameraUiMesh = new THREE.Mesh(
+            cameraUiGeoLandscape,
+            new THREE.MeshBasicMaterial({ map: cameraUiTexLandscape, transparent: true, depthWrite: false })
+        );
+        cameraUiMesh.position.z = -0.00425;
+        cameraUiMesh.rotation.y = Math.PI;
+        smartphone.add(cameraUiMesh);
 
         clock = new THREE.Clock();
         setupControls();
@@ -598,12 +656,21 @@
         smartphone.material.color.set(document.getElementById('colorS').value);
 
         // 縦持ち／横持ちでスマホ本体・画面・プレビューの向きを揃える
+        // プレビューは保存写真と同じ比率・画角（縦3:4／横4:3）で、余りは黒帯にする
         const portrait = phoneOrientation === 'portrait';
         smartphone.geometry = portrait ? phoneGeoPortrait : phoneGeoLandscape;
         screenMesh.geometry = portrait ? screenGeoPortrait : screenGeoLandscape;
-        renderTarget.setSize(portrait ? 256 : 512, portrait ? 512 : 256);
-        camViewCamera.aspect = portrait ? 0.065 / 0.142 : 0.142 / 0.065;
-        camViewCamera.fov = portrait ? 80 : 60;
+        // 横持ちは立ち位置で黒帯を反転させる（左側に立つ時はシャッター側が右、右側に立つ時は左）
+        screenMesh.position.set(portrait ? 0 : (shooterSide === 'left' ? 0.0085 : -0.0085), portrait ? 0.0085 : 0, -0.0041);
+        cameraUiMesh.geometry = portrait ? cameraUiGeoPortrait : cameraUiGeoLandscape;
+        cameraUiMesh.material.map = portrait ? cameraUiTexPortrait
+            : (shooterSide === 'left' ? cameraUiTexLandscape : cameraUiTexLandscapeFlip);
+        cameraUiMesh.material.needsUpdate = true;
+        renderTarget.setSize(portrait ? 384 : 512, portrait ? 512 : 384);
+        camViewCamera.aspect = portrait ? 3 / 4 : 4 / 3;
+        camViewCamera.fov = portrait
+            ? 80 + Math.min(30, (hDiffAbs / 100) * 32)
+            : 62 + Math.min(16, (hDiffAbs / 100) * 18);
         camViewCamera.updateProjectionMatrix();
 
         // スマホは前腕の先（手）に持つ。向きは aimArmAndGaze で撮影カメラと一致させる
@@ -1088,8 +1155,15 @@
   function saveControl(el) {
     if (restoring || !eligible(el)) return;
     var data = load(); data.controls = data.controls || {};
-    data.controls[el.id] = (el.type === 'checkbox' || el.type === 'radio')
-      ? { checked: !!el.checked } : { value: el.value };
+    if (el.type === 'radio' && el.name) {
+      // ラジオは同じグループ全体を保存する（選ばれていない側の古い checked が残ると復元時に戻ってしまうため）
+      document.querySelectorAll('input[type="radio"][name="' + el.name + '"]').forEach(function (r) {
+        if (eligible(r)) data.controls[r.id] = { checked: !!r.checked };
+      });
+    } else {
+      data.controls[el.id] = (el.type === 'checkbox' || el.type === 'radio')
+        ? { checked: !!el.checked } : { value: el.value };
+    }
     store(data);
   }
   document.addEventListener('input', function (e) { saveControl(e.target); });
@@ -1121,8 +1195,13 @@
         if (!eligible(el)) return;
         var v = controls[id];
         if (el.type === 'checkbox' || el.type === 'radio') {
-          if (!!el.checked === !!v.checked) return;
-          el.checked = !!v.checked;
+          if (!!el.checked === !!v.checked) {
+            // 既定値と同じでも、選ばれているラジオは向き等の内部状態へ反映する
+            if (el.type !== 'radio' || !v.checked) return;
+          } else {
+            el.checked = !!v.checked;
+            if (el.type === 'radio' && !v.checked) return; // 外れた側の onchange は走らせない
+          }
         } else {
           if (el.value === v.value) return;
           el.value = v.value;
